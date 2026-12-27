@@ -8,7 +8,7 @@ import puppeteer from 'puppeteer-core';
 import { preview } from 'vite';
 
 const findChrome = () => {
-  if (process.env.CHROME) return process.env.CHROME;
+  if (process.env.CHROME) {return process.env.CHROME;}
   const cache = `${homedir()}/.cache/ms-playwright`;
   const found = existsSync(cache)
     ? readdirSync(cache)
@@ -102,7 +102,7 @@ function installHelpers() {
   window.advanceTo = async (time) => {
     while (app.sim.time < time - 1e-6) {
       const left = Math.round((time - app.sim.time) / app.sim.quality.dt);
-      for (let i = 0; i < Math.min(left, 24); i++) app.sim.step();
+      for (let i = 0; i < Math.min(left, 24); i++) {app.sim.step();}
       await idle();
     }
   };

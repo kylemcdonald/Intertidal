@@ -26,7 +26,7 @@ try {
     window.base64 = (buffer) => {
       const bytes = new Uint8Array(buffer);
       let text = '';
-      for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+      for (let i = 0; i < bytes.length; i += 32768) {text += String.fromCharCode(...bytes.subarray(i, i + 32768));}
       return btoa(text);
     };
     window.totals = async () => {
@@ -38,25 +38,25 @@ try {
       let energy = 0;
       let surfaceEnergy = 0;
       for (let i = 0; i < f.length; i++) {
-        if (open[4 * i + 3] < 0.5 || f[i] < 0.05) continue;
+        if (open[4 * i + 3] < 0.5 || f[i] < 0.05) {continue;}
         const share = Math.min(f[i], 1);
         const speed2 = v[4 * i] ** 2 + v[4 * i + 1] ** 2 + v[4 * i + 2] ** 2;
         volume += share * cell;
         energy += 500 * share * cell * speed2;
-        if (f[i] < 0.93) surfaceEnergy += 500 * share * cell * speed2;
+        if (f[i] < 0.93) {surfaceEnergy += 500 * share * cell * speed2;}
       }
       const ww = new Float32Array(await readBuffer(sim.resources.whitewater));
       const bits = new Uint32Array(ww.buffer);
       const kinds = [0, 0, 0];
       let depth = 0;
       for (let i = 0; i < bits.length; i += 8) {
-        if (ww[i + 3] <= 0) continue;
+        if (ww[i + 3] <= 0) {continue;}
         kinds[bits[i + 7] & 3] += (window.childrenPerParticle ?? [1, 1, 1])[bits[i + 7] & 3];
-        if ((bits[i + 7] & 3) === 2) depth += ww[i + 2];
+        if ((bits[i + 7] & 3) === 2) {depth += ww[i + 2];}
       }
       const mist = new Float32Array(await readBuffer(sim.resources.mist));
       let live = 0;
-      for (let i = 3; i < mist.length; i += 8) live += mist[i] > 0;
+      for (let i = 3; i < mist.length; i += 8) {live += mist[i] > 0;}
       return {
         time: sim.time,
         volume,
@@ -72,11 +72,11 @@ try {
     window.shoot = async () => {
       for (let i = 0; i < 200; i++) {
         const encoder = device.createCommandEncoder();
-        if (i === 0) sim.surface(encoder);
+        if (i === 0) {sim.surface(encoder);}
         renderer.frame(encoder, sim, camera, false, view, size);
         device.queue.submit([encoder.finish()]);
-        if (i % 20 === 19) await idle();
-        if (renderer.restingFrames > 190 && i > 0) break;
+        if (i % 20 === 19) {await idle();}
+        if (renderer.restingFrames > 190 && i > 0) {break;}
       }
       const row = Math.ceil((size[0] * 4) / 256) * 256;
       const buffer = device.createBuffer({

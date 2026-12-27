@@ -1,6 +1,6 @@
 # Intertidal
 
-Waves breaking into a basalt inlet, simulated and rendered live in the browser with WebGPU. Every drop, bubble and patch of foam in the picture is a particle that is being simulated while you watch. Nothing is played back.
+Waves breaking into a basalt inlet, simulated and rendered live in the browser with WebGPU. Every drop, bubble and patch of foam in the picture is a particle that is being simulated while you watch; only the deep water, which nobody sees, does without. Nothing is played back.
 
 **[Live demo](https://jeantimex.github.io/Intertidal/)** (needs a browser with WebGPU, such as a current Chrome, Edge or Safari)
 
@@ -261,7 +261,7 @@ where $`r_c`$ is the right-hand side above, the sum runs over liquid neighbours,
 
 ![Red-black ordering](docs/images/red-black.svg)
 
-Active cells are first packed into two lists, red and black, each entry holding all its coefficients. Of 3.7 million cells at High, about 320 000 take part, and the solver visits only those. The number of sweeps is fixed, 36 at High. What remains is 3 to 5 % of the right-hand side ([section 10](#10-numbers)); the warm start and the drift correction keep that from building up.
+Active cells are first packed into two lists, red and black, each entry holding all its coefficients. Of 3.7 million cells at High, about 320 000 take part, and the solver visits only those. The number of sweeps is fixed at 16. Volume and energy of the sea are the same as with 44; the warm start and the drift correction keep that from building up.
 
 **Projection.** Finally the gradient is subtracted, on every face with liquid on at least one side:
 
@@ -293,7 +293,7 @@ P2G              particles → face weights and momenta, cell counts
 fill             smoothed fill fraction φ
 grid update      velocity = momentum / weight; gravity; incoming waves
 matrix           openings, surface distances, drift correction → red and black lists
-SOR              22 to 44 sweeps
+SOR              16 sweeps
 project          subtract the pressure gradient
 G2P              velocity and gradient back to particles; move; collide
 seed             top up the open-sea side
@@ -662,16 +662,38 @@ With it, the emission rule of [section 6.2](#62-birth-where-is-air-trapped) work
 
 ## 10. Numbers
 
-| Quality | Cell size | Grid | Time step | Pressure sweeps | Liquid particles, at most | Whitewater, at most |
+| Quality | Cell size | Grid | Time step | Liquid particles, at most | If deep water had them too | Whitewater, at most |
 |---|---|---|---|---|---|---|
-| Low | 16 mm | 130 × 109 × 55 | 1/120 s | 22 | 0.8 M | 0.7 M |
-| Medium | 12 mm | 173 × 145 × 73 | 1/120 s | 28 | 1.9 M | 1.4 M |
-| High | 9.5 mm | 219 × 184 × 93 | 1/240 s | 36 | 3.7 M | 2.0 M |
-| Ultra | 8 mm | 260 × 218 × 110 | 1/240 s | 44 | 6.0 M | 2.6 M |
+| Low | 16 mm | 130 × 109 × 55 | 1/120 s | 0.7 M | 0.8 M | 0.7 M |
+| Medium | 12 mm | 173 × 145 × 73 | 1/120 s | 1.0 M | 1.9 M | 1.4 M |
+| High | 9.5 mm | 219 × 184 × 93 | 1/240 s | 1.7 M | 3.7 M | 2.0 M |
+| Ultra | 8 mm | 260 × 218 × 110 | 1/240 s | 2.4 M | 6.0 M | 2.6 M |
 
 The box measures 2.076 × 1.74 × 0.876 m. Playback at speed 1× runs at half the physical rate, because waves this small look hurried at full speed. All times in this document are simulated time.
 
-Measured at High with default settings, at three moments after a restart:
+### Deep water without particles
+
+In PIC and APIC a particle takes its velocity and gradient anew from the grid in every step. All it remembers is where it is, and deep down, where all cells are full, not even that matters. So only the four layers of cells below the surface (and spray) keep particles, about a third of all at Ultra. Below them:
+
+* **Velocity** is looked up on the grid at the place the water came from ([`deep.wgsl`](web/src/shaders/solver/deep.wgsl)). For evenly spread APIC particles the mean result along one axis is exactly Catmull-Rom interpolation. Real particles smooth a little more; compared with them on states of the full simulation, a mix with linear interpolation fits best.
+* **Volume** is kept as an account per cell. Folding waves press water together, and the drift correction lets it expand again further down, so nothing may be dropped where particles enter ([`layers.wgsl`](web/src/shaders/solver/layers.wgsl)) or leave ([`refill.wgsl`](web/src/shaders/solver/refill.wgsl)).
+* **The level control** aims 13 mm higher. Particles jammed in corners push water apart and used to hold the level up. This number is fitted.
+
+Two runs of the same program drift apart, because waves break chaotically. Measured against one Ultra run in which all water has particles, over 8 s:
+
+| | Another such run | Without deep particles |
+|---|---|---|
+| Volume of water | 1.000 | 1.008 |
+| Kinetic energy | 0.99 | 1.03 |
+| Kinetic energy at the surface | 1.00 | 0.88 |
+| Foam, bubbles, large drops | 1.00, 1.05, 1.03 | 0.99, 1.13, 0.98 |
+| Fine spray | 1.06 | 1.29 |
+
+The scripts are in [`web/tools/`](web/tools/): `record.mjs` and `compare.py` for pictures and totals, `profile.mjs` and `fps.mjs` for time.
+
+### An example
+
+Measured at High with default settings, at three moments after a restart, when all water still had particles and the solver did 36 sweeps:
 
 | | 3 s | 5.5 s | 8.5 s |
 |---|---|---|---|

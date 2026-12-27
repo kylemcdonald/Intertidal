@@ -55,11 +55,13 @@ After an intended change to the rock, store its new reference picture with `npm 
 
 **Speed** 1× is half the physical rate: the inlet is only a few metres wide, and waves that small look rushed at full rate.
 
+Only water near the surface has particles (see *Deep water without particles* in the main README).
+
 | Simulation setting | Cell size | Liquid particles (limit) | Foam and spray (limit) |
 |---|---|---|---|
-| Low | 16 mm | 0.8 M | 0.7 M |
-| Medium | 12 mm | 1.9 M | 1.4 M |
-| High | 9.5 mm | 3.7 M | 2.0 M |
-| Ultra | 8 mm | 6.0 M | 2.6 M |
+| Low | 16 mm | 0.7 M | 0.7 M |
+| Medium | 12 mm | 1.0 M | 1.4 M |
+| High | 9.5 mm | 1.7 M | 2.0 M |
+| Ultra | 8 mm | 2.4 M | 2.6 M |
 
 The film uses 6 mm cells and about 11 M particles. The wave schedule is the film's, repeated with small variations. There is no sound.

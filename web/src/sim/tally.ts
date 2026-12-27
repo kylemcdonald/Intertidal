@@ -16,7 +16,7 @@ export const BLOCKS = 2;
 
 const WORDS = 4;
 /** A count may be this many steps old. Up to there the margin covers what can have been added. */
-const MAX_AGE = 24;
+const MAX_AGE = 12;
 /** Readbacks on their way at the same time. */
 const SLOTS = 6;
 
@@ -56,7 +56,10 @@ export class Tally {
     if (!this.counts || step - this.countedAt > MAX_AGE) {
       return undefined;
     }
-    return Math.ceil(this.counts[which]! * (1 + this.margin)) + 256;
+    // Older counts need more room, and so do blocks: a crest can enter many at once, and spare ones cost little.
+    const age = step - this.countedAt;
+    const share = this.margin * (1 + age / 6) * (which === BLOCKS ? 2 : 1);
+    return Math.ceil(this.counts[which]! * (1 + share)) + 256;
   }
 
   /**

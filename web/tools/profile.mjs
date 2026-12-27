@@ -7,7 +7,7 @@ try {
   const result = await page.evaluate(async (time) => {
     const { sim, renderer, camera, gpu } = app;
     await advanceTo(time);
-    for (let i = 0; i < 4; i++) await raf();
+    for (let i = 0; i < 4; i++) {await raf();}
     const info = gpu.device.adapterInfo;
     const step = await profile(() => sim.step(), 24);
     const output = gpu.device
@@ -29,12 +29,12 @@ try {
     await idle();
     const start = performance.now();
     for (let i = 0; i < frames; i++) {
-      for (let k = 0; k < perFrame; k++) sim.step();
+      for (let k = 0; k < perFrame; k++) {sim.step();}
       const encoder = gpu.device.createCommandEncoder();
       sim.surface(encoder);
       renderer.frame(encoder, sim, camera, true, output, [innerWidth, innerHeight]);
       gpu.device.queue.submit([encoder.finish()]);
-      if (i % 4 === 3) await idle();
+      if (i % 4 === 3) {await idle();}
     }
     await idle();
     const wall = (performance.now() - start) / frames;
@@ -58,7 +58,7 @@ try {
     console.log(`\n${title}: ${sum.toFixed(3)} ms`);
     delete times.SPAN;
     for (const [name, ms] of Object.entries(times).sort((a, b) => b[1] - a[1]))
-      if (ms > 0.004) console.log(`  ${ms.toFixed(3)}  ${name}`);
+      {if (ms > 0.004) console.log(`  ${ms.toFixed(3)}  ${name}`);}
     return sum;
   };
   const { step, frame, ...rest } = result;

@@ -82,7 +82,6 @@ struct Params {
   calm: f32,
   /// Size of the single bubbles that are drawn as domes.
   bubbleSize: f32,
-
   /// Particles the inlet would hold if deep water had them too. Rates of whitewater per particle refer to this.
   nominalParticles: f32,
   /// Layers of cells below the surface that keep particles; 0 gives all water particles (see deep.wgsl).

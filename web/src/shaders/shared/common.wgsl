@@ -87,6 +87,29 @@ struct Params {
   nominalParticles: f32,
   /// Layers of cells below the surface that keep particles; 0 gives all water particles (see deep.wgsl).
   bandDepth: u32,
+  /// How sharply deep water carries its velocity along: 0 linear, 1 Catmull-Rom interpolation (see deep.wgsl).
+  deepSharpness: f32,
+}
+
+// Deep water. A cell without particles still keeps account of how much water it holds, or volume would get lost where
+// particles come and go. `layers` packs, from the lowest bit: the layer (8 bits), the excess (22 bits), two flags. The
+// excess is how much more water than a full cell there is, in 1/256 of a particle, shifted so that it is never negative.
+
+/// One particle, as it is added to `layers`.
+const EXCESS_PARTICLE = 65536u;
+
+/// Excess of a cell in 1/256 of a particle.
+fn excess_of(state: u32) -> i32 {
+  return i32((state >> 8u) & 0x3fffffu) - 0x200000;
+}
+
+fn pack_excess(excess: i32) -> u32 {
+  return u32(clamp(excess, -0x1fffff, 0x1fffff) + 0x200000) << 8u;
+}
+
+/// Particles in a cell according to cellCounts. Deep cells store what they hold in 1/256 of a particle.
+fn count_of(count: u32) -> f32 {
+  return select(f32(count), f32(count & 0xffffu) / 256.0, (count & 0x80000000u) != 0u);
 }
 
 /// Flag in cellCounts and in layers: this cell is deep water without particles.

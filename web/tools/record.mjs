@@ -57,8 +57,17 @@ try {
       const mist = new Float32Array(await readBuffer(sim.resources.mist));
       let live = 0;
       for (let i = 3; i < mist.length; i += 8) live += mist[i] > 0;
-      return { time: sim.time, volume, energy, surfaceEnergy, spray: kinds[0], foam: kinds[1], bubbles: kinds[2],
-        bubbleHeight: depth / Math.max(kinds[2], 1), mist: live };
+      return {
+        time: sim.time,
+        volume,
+        energy,
+        surfaceEnergy,
+        spray: kinds[0],
+        foam: kinds[1],
+        bubbles: kinds[2],
+        bubbleHeight: depth / Math.max(kinds[2], 1),
+        mist: live,
+      };
     };
     window.shoot = async () => {
       for (let i = 0; i < 200; i++) {
@@ -70,7 +79,10 @@ try {
         if (renderer.restingFrames > 190 && i > 0) break;
       }
       const row = Math.ceil((size[0] * 4) / 256) * 256;
-      const buffer = device.createBuffer({ size: row * size[1], usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+      const buffer = device.createBuffer({
+        size: row * size[1],
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+      });
       const encoder = device.createCommandEncoder();
       encoder.copyTextureToBuffer({ texture: picture }, { buffer, bytesPerRow: row }, size);
       device.queue.submit([encoder.finish()]);
@@ -92,13 +104,27 @@ try {
         }
       }
       const drawArgs = new Uint32Array(await readBuffer(sim.resources.drawArgs));
-      return { pixels, heights: base64(heights.buffer), foam: base64(await readBuffer(sim.resources.foamLayers)),
-        drops: drawArgs[1], domes: drawArgs[13] };
+      return {
+        pixels,
+        heights: base64(heights.buffer),
+        foam: base64(await readBuffer(sim.resources.foamLayers)),
+        drops: drawArgs[1],
+        domes: drawArgs[13],
+      };
     };
-    return { size, row: Math.ceil((size[0] * 4) / 256) * 256, grid: sim.gridSize, foamMap: sim.foamMapSize, format: picture.format };
+    return {
+      size,
+      row: Math.ceil((size[0] * 4) / 256) * 256,
+      grid: sim.gridSize,
+      foamMap: sim.foamMapSize,
+      format: picture.format,
+    };
   });
   for (let tenth = 0; tenth <= +last * 10; tenth += 2) {
-    const entry = await page.evaluate(async (t) => { await advanceTo(t); return totals(); }, tenth / 10);
+    const entry = await page.evaluate(async (t) => {
+      await advanceTo(t);
+      return totals();
+    }, tenth / 10);
     if (tenth % 10 === 0 && tenth > 0) {
       const shot = await page.evaluate(() => shoot());
       const name = String(tenth / 10);

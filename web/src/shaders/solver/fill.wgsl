@@ -20,7 +20,7 @@ fn raw_fill(cell: vec3i) -> f32 {
   let inside = vec3u(clamp(cell, vec3i(0), vec3i(params.gridSize) - 1));
   let index = (inside.y * params.gridSize.x + inside.x) * params.gridSize.z + inside.z;
   if ((cellCounts[index] & DEEP) != 0u) {
-    return 1.0;
+    return min(count_of(cellCounts[index]) / PARTICLES_PER_CELL, 2.0);
   }
   let open = openFractions[index].w;
   return min(f32(cellCounts[index]) / PARTICLES_PER_CELL, 2.0) + select(0.0, 0.5 * (1.0 - open), open < 0.5);

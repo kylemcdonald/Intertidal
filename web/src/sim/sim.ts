@@ -40,6 +40,12 @@ export interface Quality {
   particles: number;
   /** Cells below the surface that keep their particles. Deeper water has none. 0: all water has particles. */
   band: number;
+  /** Whitewater moves once in this many steps, by as many times dt. */
+  whitewaterEvery: number;
+  /** Steps between two sorts of the particles. New ones from deep water are out of order until then. */
+  sortEvery: number;
+  /** How sharply deep water carries its velocity along, fitted to what particles do (deep.wgsl). */
+  sharpness: number;
   /** Room for liquid particles as a share of `particles`. Less is needed when deep water has none. */
   room: number;
   /** Room for this many spray, foam and bubble particles. */
@@ -51,18 +57,63 @@ export interface Quality {
 }
 
 export const QUALITY = {
-  low: { dx: 0.016, dt: 1 / 120, particles: 0.8e6, band: 4, room: 0.4, whitewater: 0.7e6, sweeps: 22, rockVoxel: 0.0075 },
-  medium: { dx: 0.012, dt: 1 / 120, particles: 1.9e6, band: 4, room: 0.4, whitewater: 1.4e6, sweeps: 28, rockVoxel: 0.005 },
-  high: { dx: 0.0095, dt: 1 / 240, particles: 3.7e6, band: 4, room: 0.4, whitewater: 2.0e6, sweeps: 36, rockVoxel: 0.005 },
-  ultra: { dx: 0.008, dt: 1 / 240, particles: 6.0e6, band: 4, room: 0.4, whitewater: 2.6e6, sweeps: 44, rockVoxel: 0.005 },
+  low: {
+    dx: 0.016,
+    dt: 1 / 120,
+    particles: 0.8e6,
+    band: 4,
+    whitewaterEvery: 1,
+    sortEvery: 4,
+    sharpness: 0.6,
+    room: 0.4,
+    whitewater: 0.7e6,
+    sweeps: 22,
+    rockVoxel: 0.0075,
+  },
+  medium: {
+    dx: 0.012,
+    dt: 1 / 120,
+    particles: 1.9e6,
+    band: 4,
+    whitewaterEvery: 1,
+    sortEvery: 4,
+    sharpness: 0.6,
+    room: 0.4,
+    whitewater: 1.4e6,
+    sweeps: 28,
+    rockVoxel: 0.005,
+  },
+  high: {
+    dx: 0.0095,
+    dt: 1 / 240,
+    particles: 3.7e6,
+    band: 4,
+    whitewaterEvery: 2,
+    sortEvery: 4,
+    sharpness: 0.6,
+    room: 0.4,
+    whitewater: 2.0e6,
+    sweeps: 36,
+    rockVoxel: 0.005,
+  },
+  ultra: {
+    dx: 0.008,
+    dt: 1 / 240,
+    particles: 6.0e6,
+    band: 4,
+    whitewaterEvery: 2,
+    sortEvery: 4,
+    sharpness: 0.6,
+    room: 0.4,
+    whitewater: 2.6e6,
+    sweeps: 16,
+    rockVoxel: 0.005,
+  },
 } satisfies Record<string, Quality>;
 export type QualityName = keyof typeof QUALITY;
 
 /** The real-time grid is coarser than the film's and damps waves more. Slightly larger waves make up for it. */
 const WAVE_GAIN = 1.25;
-
-/** Steps between two sorts. Particles drift apart slowly, so sorting every step would cost more than it saves. */
-const SORT_EVERY = 12;
 
 /** Factor of over-relaxation in the pressure solver: 1 is plain Gauss-Seidel, 2 is the limit of stability. */
 const OVER_RELAXATION = 1.8;
@@ -95,11 +146,13 @@ const MAX_DOMES = 300_000;
 // Where things sit in the parameter block, counted in 32-bit words. The order is that of `Params` in common.wgsl.
 const PARAM_STEP_INDEX = 11;
 const PARAM_FOAM_MAP_CELL = 14;
+const PARAM_DT = 16;
 const PARAM_TIME = 19;
 const PARAM_POINTER = 24;
 const PARAM_SETTINGS = 160;
 const PARAM_NOMINAL_PARTICLES = 173;
 const PARAM_BAND_DEPTH = 174;
+const PARAM_DEEP_SHARPNESS = 175;
 
 /** Number of cells in a grid. */
 const cellCount = (size: readonly number[]) => size.reduce((product, n) => product * n, 1);
@@ -150,6 +203,9 @@ export class Sim {
   private readonly paramFloats = new Float32Array(this.paramBytes);
   private readonly paramInts = new Uint32Array(this.paramBytes);
 
+  /** The same block for the whitewater kernels, which take longer steps and count them on their own. */
+  private whitewaterParams!: GPUBuffer;
+
   /** Everything that must be freed with this simulation. */
   private readonly owned: (GPUBuffer | GPUTexture)[] = [];
   private readonly textureViews = new WeakMap<GPUTexture, GPUTextureView>();
@@ -187,6 +243,7 @@ export class Sim {
     this.paramFloats.set([FOAM_MAP_CELL, dx, dt, 1 / dx, this.voxel, 0], PARAM_FOAM_MAP_CELL);
     this.paramFloats[PARAM_NOMINAL_PARTICLES] = Math.ceil(quality.particles / PARTICLE_ROW) * PARTICLE_ROW;
     this.paramInts[PARAM_BAND_DEPTH] = quality.band;
+    this.paramFloats[PARAM_DEEP_SHARPNESS] = quality.sharpness;
     this.tally = new Tally(gpu);
 
     this.createParticleBuffers();
@@ -197,7 +254,12 @@ export class Sim {
     this.createSurfaceBuffers();
     this.halfSweeps = this.createHalfSweeps();
 
-    this.surfaceTexture = this.createVolume('surface', this.surfaceSize, 'r16float', GPUTextureUsage.COPY_DST);
+    this.surfaceTexture = this.createVolume(
+      'surface',
+      this.surfaceSize,
+      'r16float',
+      gpu.storesHalf ? GPUTextureUsage.STORAGE_BINDING : GPUTextureUsage.COPY_DST,
+    );
     this.occupancyTexture = this.createVolume(
       'occupancy',
       this.surfaceSize.map((n) => Math.ceil(n / 8)) as Vec3,
@@ -218,6 +280,8 @@ export class Sim {
     const params = this.gpu.uniform('params', PARAMS_BYTES);
     this.owned.push(params);
     this.resources.params = params;
+    this.whitewaterParams = this.gpu.uniform('whitewater params', PARAMS_BYTES);
+    this.owned.push(this.whitewaterParams);
 
     this.createBuffer('particles', this.maxParticles * PARTICLE_BYTES);
     // Velocity is kept apart from position: many kernels only need the position, and then read a quarter of the memory.
@@ -284,7 +348,9 @@ export class Sim {
     this.createBuffer('densitySums', voxels * 4);
     this.createBuffer('surfaceDensity', voxels * 4);
     this.createBuffer('surfaceScratch', voxels * 4);
-    this.createBuffer('packedSurface', voxels * 2); // two half floats per word, ready to be copied into the texture
+    if (!this.gpu.storesHalf) {
+      this.createBuffer('packedSurface', voxels * 2); // two half floats per word, to be copied into the texture
+    }
 
     // Only blocks near water are worked on. `blocksBefore` finds those that have just run dry and must be cleared.
     this.createBuffer('blocksNow', blocks * 4);
@@ -380,7 +446,8 @@ export class Sim {
       listWater: compile(['waterblocks'], 'list'),
       beginStep: compile(['waterblock', 'waves', 'gather', 'deep'], 'begin'),
       advectDeep: compile(['waterblock', 'waves', 'gather', 'deep'], 'advect'),
-      layers: compile(['waterblock', 'layers']),
+      exchangeDeep: compile(['waterblock', 'waves', 'gather', 'deep'], 'exchange'),
+      layers: compile(['waterblock', 'waves', 'layers']),
       refill: compile(['waterblock', 'gather', 'refill']),
       fillLevels: compile(['waterblock', 'fill']),
       waterLevel: compile(['waves', 'level']),
@@ -407,7 +474,8 @@ export class Sim {
       listBlocks: compile(['blocks'], 'list'),
       resolve: compile(['block', 'resolve']),
       smoothSurface: compile(['block', 'surfblur']),
-      packSurface: compile(['block', 'surfpack']),
+      // Straight into the texture where that is possible, or else into a buffer that is copied
+      packSurface: compile(['block', 'surfsmooth', gpu.storesHalf ? 'surfstore' : 'surfpack']),
       occupancy: compile(['occupancy']),
       listDrops: compile(['waves', 'domesize', 'compact'], 'liquid'),
       listWhitewater: compile(['waves', 'domesize', 'compact'], 'white'),
@@ -444,7 +512,14 @@ export class Sim {
     this.paramInts[PARAM_STEP_INDEX] = this.steps;
     this.paramFloats[PARAM_TIME] = this.time;
     this.paramFloats.set([...position, STIR_RADIUS, ...velocity, strength], PARAM_POINTER);
-    this.gpu.device.queue.writeBuffer(this.resources.params as GPUBuffer, 0, this.paramBytes);
+    const { queue } = this.gpu.device;
+    queue.writeBuffer(this.resources.params as GPUBuffer, 0, this.paramBytes);
+
+    const { dt, whitewaterEvery } = this.quality;
+    this.paramInts[PARAM_STEP_INDEX] = Math.floor(this.steps / whitewaterEvery);
+    this.paramFloats[PARAM_DT] = dt * whitewaterEvery;
+    queue.writeBuffer(this.whitewaterParams, 0, this.paramBytes);
+    this.paramFloats[PARAM_DT] = dt;
   }
 
   /** Back to calm water, just before the first surge. */
@@ -517,7 +592,7 @@ export class Sim {
 
     this.upload();
     const encoder = gpu.device.createCommandEncoder();
-    if (this.steps % SORT_EVERY === 0) {
+    if (this.steps % this.quality.sortEvery === 0) {
       this.sort(encoder);
     }
 
@@ -553,10 +628,13 @@ export class Sim {
 
     // These are added up from zero in every step.
     encoder.clearBuffer(resources.rowCounts as GPUBuffer, 0, 16);
-    for (const name of ['whitewaterCounts', 'bubbleSpots']) {
-      encoder.clearBuffer(resources[name] as GPUBuffer);
+    const moveWhitewater = this.steps % this.quality.whitewaterEvery === this.quality.whitewaterEvery - 1;
+    if (moveWhitewater) {
+      for (const name of ['whitewaterCounts', 'bubbleSpots']) {
+        encoder.clearBuffer(resources[name] as GPUBuffer);
+      }
+      encoder.clearBuffer(resources.mistHead as GPUBuffer, 4, 4); // only the count, not the next slot
     }
-    encoder.clearBuffer(resources.mistHead as GPUBuffer, 4, 4); // only the count, not the next slot
 
     pass = encoder.beginComputePass({
       timestampWrites: timestampWrites && {
@@ -592,20 +670,32 @@ export class Sim {
     runNearWater('applyPressure');
 
     // Deep water to particles where it comes up, grid to particles, and new water at the open sides
+    runNearWater('exchangeDeep');
     runNearWater('refill');
     run('gridToParticles', allParticles);
     runNearWater('topUp');
 
-    // Whitewater. The foam map must be complete before foam can react to it.
-    run('emit', allParticles);
-    run('moveMist', linear(MAX_MIST));
-    run('countWhitewater', allWhitewater);
-    run('foamLayers', foamMapSize);
-    run('foamBlur', foamMapSize);
-    run('foamPotential', foamMapSize);
-    run('moveWhitewater', allWhitewater);
+    // Whitewater
+    if (moveWhitewater) {
+      const whitewaterResources = { ...resources, params: this.whitewaterParams };
+      const runWhitewater = (name: string, items: readonly number[]) =>
+        gpu.run(pass, kernels[name]!, whitewaterResources, items);
+      // The foam map must be complete before foam can react to it.
+      runWhitewater('emit', allParticles);
+      runWhitewater('moveMist', linear(MAX_MIST));
+      runWhitewater('countWhitewater', allWhitewater);
+      runWhitewater('foamLayers', foamMapSize);
+      runWhitewater('foamBlur', foamMapSize);
+      runWhitewater('foamPotential', foamMapSize);
+      runWhitewater('moveWhitewater', allWhitewater);
 
-    gpu.run(pass, kernels.volume!, { ...resources, outputTexture: this.view(this.volumeTexture) }, this.volumeSize);
+      gpu.run(
+        pass,
+        kernels.volume!,
+        { ...whitewaterResources, outputTexture: this.view(this.volumeTexture) },
+        this.volumeSize,
+      );
+    }
     pass.end();
     const readCounts = tally.take(encoder, resources.rowCounts as GPUBuffer, this.steps, expected);
     gpu.device.queue.submit([encoder.finish()]);
@@ -655,6 +745,7 @@ export class Sim {
       ...resources,
       densityIn: surfaceScratch!,
       densityOut: surfaceDensity!,
+      surfaceOutput: this.view(this.surfaceTexture),
     });
     gpu.run(
       pass,
@@ -668,6 +759,9 @@ export class Sim {
     gpu.run(pass, kernels.listWhitewater!, resources, linear(this.maxWhitewater));
     pass.end();
 
+    if (gpu.storesHalf) {
+      return;
+    }
     // Rows are padded to 128 voxels. Copy only the part that holds water, rounded up a little.
     encoder.copyBufferToTexture(
       {

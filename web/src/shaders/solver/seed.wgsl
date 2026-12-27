@@ -44,7 +44,7 @@ struct FreeSlots {
 /// w: open fraction of a cell's volume.
 @group(0) @binding(3) var<storage, read> openFractions: array<vec4f>;
 /// Particles in each cell, as counted at the start of the step.
-@group(0) @binding(4) var<storage, read> cellCounts: array<u32>;
+@group(0) @binding(4) var<storage, read_write> cellCounts: array<u32>;
 /// Slots for new particles are taken from here.
 @group(0) @binding(5) var<storage, read_write> freeSlots: FreeSlots;
 @group(0) @binding(6) var<storage, read_write> motions: array<Motion>;
@@ -86,7 +86,11 @@ fn spawn(cell: vec3u, cellIndex: u32, count: u32, waveShare: f32) {
 
 /// Decide for one cell whether it needs water.
 @compute @workgroup_size(4, 4, 8)
-fn main(@builtin(workgroup_id) workgroup: vec3u, @builtin(local_invocation_id) local: vec3u, @builtin(global_invocation_id) id: vec3u) {
+fn main(
+  @builtin(workgroup_id) workgroup: vec3u,
+  @builtin(local_invocation_id) local: vec3u,
+  @builtin(global_invocation_id) id: vec3u,
+) {
   // The start visits all cells, later steps only those near water.
   var cell = id;
   if (!INIT) {
@@ -107,8 +111,11 @@ fn main(@builtin(workgroup_id) workgroup: vec3u, @builtin(local_invocation_id) l
     let depth = mix(SEA_LEVEL, wave_height(center), band) - top;
     if (openFractions[index].w > 0.0 && depth > 0.0) {
       if (params.bandDepth > 0u && depth > f32(params.bandDepth + 2u) * params.dx) {
-        layers[index] = DEEP | WAS_DEEP | min(u32(depth * params.invDx), 30u);
+        // The first step has no list of blocks yet that would set the count (`begin` in deep.wgsl).
+        cellCounts[index] = DEEP | 2048u;
+        layers[index] = DEEP | WAS_DEEP | pack_excess(0) | min(u32(depth * params.invDx) + 1u, 30u);
       } else {
+        layers[index] = u32(depth * params.invDx) + 1u;
         spawn(cell, index, 8u, band);
       }
     }

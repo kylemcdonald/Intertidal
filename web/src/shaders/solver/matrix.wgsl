@@ -154,18 +154,16 @@ fn build_row(cell: vec3u) -> bool {
   // Drift correction. Particles do not follow the flow exactly, so over time some cells get crowded and others empty.
   // A crowded cell asks for a little outflow and an empty one for inflow, which holds the volume. Done only away from
   // the surface, where a cell that is not full is perfectly normal.
-  // Deep cells have no particles that could crowd.
-  if (inside && (cellCounts[index] & DEEP) == 0u) {
+  if (inside) {
     let open = openFractions[index].w;
 
     // Next to rock the smoothed level is not reliable, so there only clear crowding counts: more than 1.35 times the
     // particles that the open part of the cell should hold.
+    // Deep cells count as if they were not partly rock, so for them the same rule reads differently.
+    let deep = (cellCounts[index] & DEEP) != 0u;
+    let held = count_of(cellCounts[index]) - select(0.0, PARTICLES_PER_CELL * (1.0 - open), deep);
     let excess =
-      select(
-        max(f32(cellCounts[index]) / (PARTICLES_PER_CELL * max(open, 0.3)) - 1.35, 0.0),
-        fillLevels[index] - 1.0,
-        open > 0.99,
-      );
+      select(max(held / (PARTICLES_PER_CELL * max(open, 0.3)) - 1.35, 0.0), fillLevels[index] - 1.0, open > 0.99);
     // Correct 35 % per step, within limits. dx / dt turns the share of a cell into a velocity.
     rhs += clamp(0.35 * excess, -0.03, 0.20) * params.dx / params.dt;
   }

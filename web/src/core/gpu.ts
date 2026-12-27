@@ -84,6 +84,9 @@ interface RenderOptions {
   depth?: boolean;
 }
 
+/** Optional feature: more texture formats, among them r16float, can be written by kernels. */
+const HALF_STORAGE = 'texture-formats-tier1' as GPUFeatureName;
+
 /** A healthy graphics driver compiles a small shader within this time, in milliseconds. Usually it takes 20 to 80. */
 const HEALTHY_COMPILE_MS = 200;
 /** How many shaders may compile at the same time on a healthy driver. */
@@ -93,6 +96,8 @@ export class Gpu {
   readonly device: GPUDevice;
   /** Whether the GPU can measure time. */
   readonly timestamps: boolean;
+  /** Whether kernels can write textures with one half float per texel. */
+  readonly storesHalf: boolean;
 
   /** A number for every resource, to tell bind groups apart. */
   private readonly resourceIds = new WeakMap<object, number>();
@@ -115,6 +120,7 @@ export class Gpu {
   private constructor(device: GPUDevice) {
     this.device = device;
     this.timestamps = device.features.has('timestamp-query');
+    this.storesHalf = device.features.has(HALF_STORAGE);
   }
 
   /** Ask the browser for a graphics card. Throws an error that can be shown to the user when there is none. */
@@ -133,7 +139,7 @@ export class Gpu {
     const { maxBufferSize, maxStorageBufferBindingSize } = adapter.limits;
     return new Gpu(
       await adapter.requestDevice({
-        requiredFeatures: adapter.features.has('timestamp-query') ? ['timestamp-query'] : [],
+        requiredFeatures: (['timestamp-query', HALF_STORAGE] as const).filter((name) => adapter.features.has(name)),
         requiredLimits: { maxBufferSize, maxStorageBufferBindingSize },
       }),
     );
@@ -214,7 +220,10 @@ export class Gpu {
       } else if (type === 'sampler') {
         entry.sampler = {};
       } else if (type!.startsWith('texture_storage_3d')) {
-        entry.storageTexture = { format: 'rgba16float', viewDimension: '3d' };
+        entry.storageTexture = {
+          format: type!.includes('r16float') ? 'r16float' : 'rgba16float',
+          viewDimension: '3d',
+        };
       } else {
         entry.texture = {
           sampleType: UNFILTERABLE.has(name!) ? 'unfilterable-float' : 'float',

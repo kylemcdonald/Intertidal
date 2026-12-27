@@ -43,7 +43,8 @@ fn mark(@builtin(global_invocation_id) block: vec3u) {
         }
         // Along each axis: always the middle, and one of the ends if the cell lies there.
         let local = vec3u(x, y, z) - low;
-        let along = vec3u(2u) | select(vec3u(0), vec3u(1), local == vec3u(0)) | select(vec3u(0), vec3u(4), local == BLOCK - 1u);
+        let along =
+          vec3u(2u) | select(vec3u(0), vec3u(1), local == vec3u(0)) | select(vec3u(0), vec3u(4), local == BLOCK - 1u);
         for (var n = 0u; n < 27u; n++) {
           let bits = vec3u(1u << (n % 3u), 1u << ((n / 3u) % 3u), 1u << (n / 9u));
           sides |= select(0u, 1u << n, all((along & bits) != vec3u(0)));

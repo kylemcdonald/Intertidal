@@ -10,8 +10,13 @@
 @group(0) @binding(1) var<storage, read> cellCounts: array<u32>;
 @group(0) @binding(2) var<storage, read> fillLevels: array<f32>;
 @group(0) @binding(3) var<storage, read> openFractions: array<vec4f>;
-/// Lowest 8 bits: the number. DEEP: the cell is deep. WAS_DEEP: it was in the last step.
+/// Lowest 8 bits: the number. DEEP: the cell is deep. WAS_DEEP: it was in the last step. Between: see common.wgsl.
 @group(0) @binding(4) var<storage, read_write> layers: array<u32>;
+
+/// Rock, or the outermost layer of the grid.
+fn is_solid(cell: vec3i, index: u32) -> bool {
+  return any(cell < vec3i(1)) || any(cell >= vec3i(params.gridSize) - 1) || openFractions[index].w == 0.0;
+}
 
 @compute @workgroup_size(4, 4, 8)
 fn main(@builtin(workgroup_id) workgroup: vec3u, @builtin(local_invocation_id) local: vec3u) {
@@ -25,17 +30,20 @@ fn main(@builtin(workgroup_id) workgroup: vec3u, @builtin(local_invocation_id) l
   let open = openFractions[index].w;
 
   // Air, by the same rule as in matrix.wgsl. Rock has no number; its neighbours do not look at it.
-  if (open == 0.0 || (cellCounts[index] == 0u && fillLevels[index] <= 0.85)) {
+  // The outermost cells are walls and count as rock.
+  if (is_solid(vec3i(cell), index) || (cellCounts[index] == 0u && fillLevels[index] <= 0.85)) {
     layers[index] = 0u;
     return;
   }
 
   var nearest = 30u;
   for (var axis = 0u; axis < 3u; axis++) {
-    if (cell[axis] > 0u && openFractions[index - strides[axis]].w > 0.0) {
+    var unit = vec3i(0);
+    unit[axis] = 1;
+    if (!is_solid(vec3i(cell) - unit, index - strides[axis])) {
       nearest = min(nearest, layers[index - strides[axis]] & 255u);
     }
-    if (cell[axis] < params.gridSize[axis] - 1u && openFractions[index + strides[axis]].w > 0.0) {
+    if (!is_solid(vec3i(cell) + unit, index + strides[axis])) {
       nearest = min(nearest, layers[index + strides[axis]] & 255u);
     }
   }
@@ -47,5 +55,18 @@ fn main(@builtin(workgroup_id) workgroup: vec3u, @builtin(local_invocation_id) l
   if (!wasDeep) {
     deep = deep && layer > params.bandDepth + 1u && (open < 0.99 || fillLevels[index] > 0.9);
   }
-  layers[index] = layer | select(0u, DEEP, deep) | select(0u, WAS_DEEP, wasDeep);
+
+  // The account of the cell. A new deep cell starts empty; its particles are added when g2p.wgsl removes them. Nothing
+  // may get lost here: folding waves press water together, and the pressure solve lets it expand again further down. In
+  // the outer part of the wave band the sea is given, so there excess fades.
+  var excess = excess_of(layers[index]);
+  if (!wasDeep) {
+    excess = -i32(round(2048.0 * open));
+  } else {
+    excess = clamp(excess, -2047, 50000);
+    if (wave_band((vec2f(cell.xy) + 0.5) * params.dx) > 0.55) {
+      excess /= 2;
+    }
+  }
+  layers[index] = layer | pack_excess(excess) | select(0u, DEEP, deep) | select(0u, WAS_DEEP, wasDeep);
 }

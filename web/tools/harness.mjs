@@ -47,12 +47,17 @@ export async function open(dist, query, { width = 1920, height = 1080 } = {}) {
   await page.goto('chrome://gpu');
   await page.waitForFunction(() => navigator.gpu.requestAdapter().then(Boolean), { timeout: 15000, polling: 300 });
   await page.setViewport({ width, height });
-  page.on('console', (m) => ['error', 'warn', 'warning'].includes(m.type()) && console.error('page:', m.text().slice(0, 600)));
+  page.on(
+    'console',
+    (m) => ['error', 'warn', 'warning'].includes(m.type()) && console.error('page:', m.text().slice(0, 600)),
+  );
   page.on('pageerror', (e) => console.error('page:', String(e)));
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/?${query}`);
   // Stop at once when the app shows an error, instead of waiting for the timeout.
   const started = await page
-    .waitForFunction(() => window.app?.ready || document.querySelector('#status.error')?.textContent, { timeout: 25000 })
+    .waitForFunction(() => window.app?.ready || document.querySelector('#status.error')?.textContent, {
+      timeout: 25000,
+    })
     .then((handle) => handle.jsonValue())
     .catch((error) => String(error));
   if (started !== true) {
@@ -176,7 +181,10 @@ function installHelpers() {
           part.destroy();
         }
         span += Number(times.at(-1) - times[0]) / 1e6 / repeats;
-        window.lastTimeline = names.map((name, i) => [name, ...[0, 1].map((k) => Number(times[2 * i + k] - times[0]) / 1e6)]);
+        window.lastTimeline = names.map((name, i) => [
+          name,
+          ...[0, 1].map((k) => Number(times[2 * i + k] - times[0]) / 1e6),
+        ]);
         names.forEach((name, i) => {
           totals[name] = (totals[name] ?? 0) + Number(times[2 * i + 1] - times[2 * i]) / 1e6 / repeats;
         });

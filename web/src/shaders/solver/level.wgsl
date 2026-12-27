@@ -67,7 +67,10 @@ fn main(@builtin(local_invocation_index) probe: u32) {
   let level = sum / max(open, 1.0);
   waterLevel.level = level;
 
+  // Jammed particles keep pushing water apart, which holds the level up a little. Deep water does not have them; this
+  // much more to aim for makes up for it. Fitted to the volume of water when all of it has particles.
+  let goal = SEA_LEVEL + select(0.0, 0.013, params.bandDepth > 0u);
+
   // Follow the shortfall with a time constant of 0.45 s, so single waves do not jerk the current about.
-  waterLevel.lift =
-    clamp(waterLevel.lift + (SEA_LEVEL - level - waterLevel.lift) * min(params.dt / 0.45, 1.0), -0.2, 0.2);
+  waterLevel.lift = clamp(waterLevel.lift + (goal - level - waterLevel.lift) * min(params.dt / 0.45, 1.0), -0.2, 0.2);
 }

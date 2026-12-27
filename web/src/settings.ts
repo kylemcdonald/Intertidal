@@ -184,8 +184,6 @@ export function motionBlock({ motion, emission, foam, bubbles, spray }: Settings
     foam.cohesion,
     calm,
     foam.bubbles,
-    0,
-    0,
-    0,
+    // Three more numbers follow in the block. They are constant, and Sim writes them.
   ];
 }

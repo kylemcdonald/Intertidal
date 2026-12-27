@@ -46,8 +46,9 @@ struct Row {
 @group(0) @binding(6) var<storage, read_write> pressure: array<f32>;
 /// Output: the red list in the first half, the black list in the second.
 @group(0) @binding(7) var<storage, read_write> matrixRows: array<Row>;
-/// Output: length of the red and of the black list. Zeroed before.
-@group(0) @binding(8) var<storage, read_write> rowCounts: array<atomic<u32>, 4>;
+/// Output: length of the red and of the black list. Zeroed before. Behind them the blocks to visit, see
+/// waterblock.wgsl. This is the same buffer, bound for writing.
+@group(0) @binding(8) var<storage, read_write> rowCounts: array<atomic<u32>>;
 
 /// Sum of the open fractions of all six faces. The upper faces are the lower faces of the next cells. 0 means that
 /// the cell is closed off by rock.
@@ -153,7 +154,8 @@ fn build_row(cell: vec3u) -> bool {
   // Drift correction. Particles do not follow the flow exactly, so over time some cells get crowded and others empty.
   // A crowded cell asks for a little outflow and an empty one for inflow, which holds the volume. Done only away from
   // the surface, where a cell that is not full is perfectly normal.
-  if (inside) {
+  // Deep cells have no particles that could crowd.
+  if (inside && (cellCounts[index] & DEEP) == 0u) {
     let open = openFractions[index].w;
 
     // Next to rock the smoothed level is not reliable, so there only clear crowding counts: more than 1.35 times the
@@ -183,12 +185,24 @@ fn build_row(cell: vec3u) -> bool {
 
 /// Number of red and black rows this workgroup has built.
 var<workgroup> found: array<atomic<u32>, 2>;
-/// Where they start in the red and in the black list.
+/// First the number of blocks and the block of this workgroup, later where its rows start in the two lists.
 var<workgroup> first: vec2u;
 
 /// Rows of one workgroup go into the lists together: cells that are close in space stay close in memory.
 @compute @workgroup_size(4, 4, 8)
-fn main(@builtin(global_invocation_id) cell: vec3u, @builtin(local_invocation_index) localIndex: u32) {
+fn main(
+  @builtin(workgroup_id) workgroup: vec3u,
+  @builtin(local_invocation_id) local: vec3u,
+  @builtin(local_invocation_index) localIndex: u32,
+) {
+  if (localIndex == 0u) {
+    first = vec2u(atomicLoad(&rowCounts[2]), atomicLoad(&rowCounts[4u + workgroup.x]));
+  }
+  let listed = workgroupUniformLoad(&first);
+  if (workgroup.x >= listed.x) {
+    return;
+  }
+  let cell = vec3u(listed.y & 1023u, (listed.y >> 10u) & 1023u, listed.y >> 20u) * vec3u(4, 4, 8) + local;
   let isActive = build_row(cell);
   let color = (cell.x + cell.y + cell.z) & 1u;
 

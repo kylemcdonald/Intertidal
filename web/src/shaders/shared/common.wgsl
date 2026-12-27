@@ -82,7 +82,17 @@ struct Params {
   calm: f32,
   /// Size of the single bubbles that are drawn as domes.
   bubbleSize: f32,
+
+  /// Particles the inlet would hold if deep water had them too. Rates of whitewater per particle refer to this.
+  nominalParticles: f32,
+  /// Layers of cells below the surface that keep particles; 0 gives all water particles (see deep.wgsl).
+  bandDepth: u32,
 }
+
+/// Flag in cellCounts and in layers: this cell is deep water without particles.
+const DEEP = 0x80000000u;
+/// Flag in layers: the cell was deep in the last step.
+const WAS_DEEP = 0x40000000u;
 
 /// Size of the simulated box in metres. Keep in step with DOMAIN in sim.ts.
 const DOMAIN = vec3f(2.076, 1.74, 0.876);

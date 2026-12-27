@@ -52,6 +52,8 @@ struct FreeSlots {
 @group(0) @binding(6) var<storage, read_write> freeSlots: FreeSlots;
 /// Input and output.
 @group(0) @binding(7) var<storage, read_write> motions: array<Motion>;
+/// Which cells are deep, see layers.wgsl.
+@group(0) @binding(8) var<storage, read> layers: array<u32>;
 
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) id: vec3u) {
@@ -117,7 +119,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let distance = sample_solid(newPosition) - 0.12 * params.dx;
   let cell = vec3u(position * params.invDx);
   let cellIndex = (cell.y * params.gridSize.x + cell.x) * params.gridSize.z + cell.z;
-  let crowd = f32(cellCounts[cellIndex]);
+  let crowd = f32(cellCounts[cellIndex] & 0xffffu);
   // A new random number for this particle in every step.
   let random = hash1(particle.id ^ (params.stepIndex * 7919u));
 
@@ -158,6 +160,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (band > 0.3 && crowd > limit) {
     remove = remove || random < 0.5 * (crowd - limit) / crowd;
   }
+
+  // Deep water does without particles.
+  let newCell = vec3u(newPosition * params.invDx);
+  remove = remove || (layers[(newCell.y * params.gridSize.x + newCell.x) * params.gridSize.z + newCell.z] & DEEP) != 0u;
 
   if (remove) {
     newPosition = vec3f(-1);

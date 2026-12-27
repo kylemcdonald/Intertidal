@@ -36,7 +36,7 @@ struct Sweep {
 /// Pressure of every cell, scaled to m/s. Improved in place.
 @group(0) @binding(2) var<storage, read_write> pressure: array<f32>;
 /// Length of the two lists.
-@group(0) @binding(3) var<storage, read> rowCounts: array<u32, 4>;
+@group(0) @binding(3) var<storage, read> rowCounts: array<u32>;
 @group(0) @binding(4) var<uniform> sweep: Sweep;
 
 /// Update one cell. Dispatched indirectly for as many rows as there are (args.wgsl).

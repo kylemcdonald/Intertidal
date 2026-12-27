@@ -48,6 +48,8 @@ struct FreeSlots {
 /// Slots for new particles are taken from here.
 @group(0) @binding(5) var<storage, read_write> freeSlots: FreeSlots;
 @group(0) @binding(6) var<storage, read_write> motions: array<Motion>;
+/// Which cells are deep, see layers.wgsl. Set here at the start only.
+@group(0) @binding(7) var<storage, read_write> layers: array<u32>;
 
 /// True for the pipeline that fills the inlet at the start.
 override INIT: bool = false;
@@ -84,7 +86,12 @@ fn spawn(cell: vec3u, cellIndex: u32, count: u32, waveShare: f32) {
 
 /// Decide for one cell whether it needs water.
 @compute @workgroup_size(4, 4, 8)
-fn main(@builtin(global_invocation_id) cell: vec3u) {
+fn main(@builtin(workgroup_id) workgroup: vec3u, @builtin(local_invocation_id) local: vec3u, @builtin(global_invocation_id) id: vec3u) {
+  // The start visits all cells, later steps only those near water.
+  var cell = id;
+  if (!INIT) {
+    cell = listed_cell(workgroup, local);
+  }
   // Leave out the outermost layer, which acts as a wall.
   if (any(cell >= params.gridSize - 1u) || any(cell < vec3u(1))) {
     return;
@@ -97,14 +104,19 @@ fn main(@builtin(global_invocation_id) cell: vec3u) {
 
   // Start: flat water at sea level in the inlet, changing over to the shape of the waves in the band.
   if (INIT) {
-    if (openFractions[index].w > 0.0 && top < mix(SEA_LEVEL, wave_height(center), band)) {
-      spawn(cell, index, 8u, band);
+    let depth = mix(SEA_LEVEL, wave_height(center), band) - top;
+    if (openFractions[index].w > 0.0 && depth > 0.0) {
+      if (params.bandDepth > 0u && depth > f32(params.bandDepth + 2u) * params.dx) {
+        layers[index] = DEEP | WAS_DEEP | min(u32(depth * params.invDx), 30u);
+      } else {
+        spawn(cell, index, 8u, band);
+      }
     }
     return;
   }
 
   // Later: only the outer part of the band, near or below the surface, and not in rock.
-  if (band < 0.55 || top > SEA_LEVEL + 0.25 || openFractions[index].w < 0.5) {
+  if ((layers[index] & DEEP) != 0u || band < 0.55 || top > SEA_LEVEL + 0.25 || openFractions[index].w < 0.5) {
     return;
   }
 

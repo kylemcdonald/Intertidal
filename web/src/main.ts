@@ -110,6 +110,15 @@ async function main(): Promise<void> {
     history.replaceState(null, '', url);
   };
 
+  // For measurements: ?tune=band:0,sweeps:20 changes numbers of the level of detail. Not part of the published app.
+  if (import.meta.env.MODE !== 'production') {
+    for (const [name, value] of (query.get('tune') ?? '').split(',').map((pair) => pair.split(':'))) {
+      if (name && value) {
+        Object.assign(QUALITY[quality], { [name]: Number(value) });
+      }
+    }
+  }
+
   // -------------------------------------------------------------------------------------------------------------------
   // The parts of the app, and its state
 

@@ -21,7 +21,8 @@
 
 /// Correct the three lower faces of one cell. Each face lies between this cell and the one below it along the axis.
 @compute @workgroup_size(4, 4, 8)
-fn main(@builtin(global_invocation_id) cell: vec3u) {
+fn main(@builtin(workgroup_id) workgroup: vec3u, @builtin(local_invocation_id) local: vec3u) {
+  let cell = listed_cell(workgroup, local);
   if (any(cell >= params.gridSize)) {
     return;
   }

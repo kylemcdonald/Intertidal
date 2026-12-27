@@ -3,10 +3,10 @@
  * sweeps are dispatched only for cells that hold water. The GPU decides this itself; nothing is read back.
  */
 
-/// Number of rows in the red list and in the black list. The other two entries are unused.
-@group(0) @binding(0) var<storage, read> rowCounts: array<u32, 4>;
-/// Output: two sets of indirect dispatch arguments, four words each: workgroups along x, y and z, and padding.
-@group(0) @binding(1) var<storage, read_write> sweepArgs: array<u32, 8>;
+/// Number of rows in the red list and in the black list, and number of blocks near water.
+@group(0) @binding(0) var<storage, read> rowCounts: array<u32>;
+/// Output: three sets of indirect dispatch arguments, four words each: workgroups along x, y and z, and padding.
+@group(0) @binding(1) var<storage, read_write> sweepArgs: array<u32, 12>;
 
 @compute @workgroup_size(1)
 fn main() {
@@ -16,4 +16,8 @@ fn main() {
     sweepArgs[color * 4u + 1u] = 1u;
     sweepArgs[color * 4u + 2u] = 1u;
   }
+  // One workgroup per listed block
+  sweepArgs[8] = rowCounts[2];
+  sweepArgs[9] = 1u;
+  sweepArgs[10] = 1u;
 }

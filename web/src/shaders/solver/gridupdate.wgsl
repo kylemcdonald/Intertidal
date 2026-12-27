@@ -17,14 +17,15 @@ struct WaterLevel {
 
 @group(0) @binding(0) var<uniform> params: Params;
 /// Sums from p2g.wgsl: per cell 3 masses, then 3 momenta, in fixed point. Both have the same scale, so it cancels.
-@group(0) @binding(1) var<storage, read> gridSums: array<i32>;
+@group(0) @binding(1) var<storage, read_write> gridSums: array<i32>;
 /// Output. xyz: velocity on the cell's lower faces, m/s. w: validity bits, one set per axis a:
 /// 1 << a if particles touched the face; 8 << a is added by project.wgsl once the value is divergence-free.
 @group(0) @binding(2) var<storage, read_write> gridVelocity: array<vec4f>;
 @group(0) @binding(3) var<storage, read> waterLevel: WaterLevel;
 
 @compute @workgroup_size(4, 4, 8)
-fn main(@builtin(global_invocation_id) cell: vec3u) {
+fn main(@builtin(workgroup_id) workgroup: vec3u, @builtin(local_invocation_id) local: vec3u) {
+  let cell = listed_cell(workgroup, local);
   if (any(cell >= params.gridSize)) {
     return;
   }
@@ -34,6 +35,10 @@ fn main(@builtin(global_invocation_id) cell: vec3u) {
   let index = (cell.y * params.gridSize.x + cell.x) * params.gridSize.z + cell.z;
   let mass = vec3f(vec3i(gridSums[index * 6u], gridSums[index * 6u + 1u], gridSums[index * 6u + 2u]));
   let momentum = vec3f(vec3i(gridSums[index * 6u + 3u], gridSums[index * 6u + 4u], gridSums[index * 6u + 5u]));
+  // Leave zeros behind for the next step.
+  for (var n = 0u; n < 6u; n++) {
+    gridSums[index * 6u + n] = 0;
+  }
   let touched = mass > vec3f(8.0);
   var v = select(vec3f(0), momentum / max(mass, vec3f(1)), touched);
 

@@ -19,13 +19,17 @@
 fn raw_fill(cell: vec3i) -> f32 {
   let inside = vec3u(clamp(cell, vec3i(0), vec3i(params.gridSize) - 1));
   let index = (inside.y * params.gridSize.x + inside.x) * params.gridSize.z + inside.z;
+  if ((cellCounts[index] & DEEP) != 0u) {
+    return 1.0;
+  }
   let open = openFractions[index].w;
   return min(f32(cellCounts[index]) / PARTICLES_PER_CELL, 2.0) + select(0.0, 0.5 * (1.0 - open), open < 0.5);
 }
 
 /// Average over the 3 x 3 x 3 neighbours with weights 1-2-1 along each axis, which add up to 64.
 @compute @workgroup_size(4, 4, 8)
-fn main(@builtin(global_invocation_id) cell: vec3u) {
+fn main(@builtin(workgroup_id) workgroup: vec3u, @builtin(local_invocation_id) local: vec3u) {
+  let cell = listed_cell(workgroup, local);
   if (any(cell >= params.gridSize)) {
     return;
   }

@@ -183,7 +183,7 @@ fn main(@builtin(global_invocation_id) invocation: vec3u) {
 
   // Rates below are per water particle. This factor keeps the amount of foam per area the same at every quality
   // level: more slots mean more whitewater in total, more water particles mean less from each.
-  let perParticle = f32(params.maxWhitewater) / 1.0e6 * 1.3e6 / f32(params.maxParticles);
+  let perParticle = f32(params.maxWhitewater) / 1.0e6 * 1.3e6 / params.nominalParticles;
 
   // --- Foam from the open sea ---
 
@@ -247,11 +247,11 @@ fn main(@builtin(global_invocation_id) invocation: vec3u) {
     let mistRate =
       900.0
         * 1.3e6
-        / f32(params.maxParticles)
+        / params.nominalParticles
         * params.sprayShare
         * smooth_ramp(0.10 * params.shearLimit, 0.50 * params.shearLimit, trapping)
         * smooth_ramp(0.8, 2.4, speed);
-    var droplets = i32(mistRate * params.dt + r.w);
+    var droplets = min(i32(mistRate * params.dt + r.w), 64);
     while (droplets > 0) {
       let id = hash3(i32(random), droplets, 29);
       let scatter = vec3f(hash1(id), hash1(id + 1u), hash1(id + 2u)) * 2.0 - 1.0;
@@ -278,7 +278,7 @@ fn main(@builtin(global_invocation_id) invocation: vec3u) {
   }
 
   // Whole number of births in this step. Adding a random fraction before rounding down keeps the average exact.
-  var remaining = i32(rate * params.dt + r.x);
+  var remaining = min(i32(rate * params.dt + r.x), 64);
   while (remaining > 0) {
     let birthRandom = hash3(i32(random), remaining, 3);
     let e = vec3f(hash1(birthRandom), hash1(birthRandom + 1u), hash1(birthRandom + 2u));
